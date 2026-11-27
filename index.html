@@ -130,7 +130,14 @@ const uid=()=>"n"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const fmtN=v=>(Math.round((+v||0)*100)/100).toLocaleString("de-DE");
 const num=s=>{const v=parseFloat(String(s??"").replace(/\s/g,"").replace(",","."));return isFinite(v)?v:0;};
 const stepOf=it=>/^(kg|l)$/i.test(it.einheit||"")?0.5:1;
-const S={items:load(),q:"",only:"",sheet:null,sheetOrt:"Trocken",scanning:false,stream:null,bd:null,timer:null,last:{code:"",t:0},msgT:null};
+/* Scan-Empfindlichkeit: need = so viele Lesungen hintereinander, gap = Pause bis derselbe Code wieder zählt, center = nur Codes in der Bildmitte */
+const EMP={
+  hoch:{label:"Hoch",need:1,gap:1000,center:false,note:"Zählt sofort, auch am Bildrand. Kann versehentlich zählen."},
+  mittel:{label:"Mittel",need:3,gap:1500,center:true,note:"Der Code muss etwa eine halbe Sekunde ruhig in der Mitte stehen."},
+  niedrig:{label:"Niedrig",need:5,gap:2500,center:true,note:"Der Code muss gut eine halbe Sekunde ruhig in der Mitte stehen. Derselbe Code zählt erst nach 2,5 Sekunden wieder."}
+};
+const loadEmp=()=>{ try{ const v=localStorage.getItem("kita-inventur-emp"); return EMP[v]?v:"mittel"; }catch{ return "mittel"; } };
+const S={items:load(),q:"",only:"",sheet:null,sheetOrt:"Trocken",scanning:false,stream:null,bd:null,timer:null,last:{code:"",t:0},msgT:null,emp:loadEmp(),cand:{code:"",n:0,miss:0}};
 function load(){ try{ const v=JSON.parse(localStorage.getItem(KEY)||"{}"); return v&&typeof v==="object"?v:{}; }catch{ return {}; } }
 let saveT=null;
 function persist(){ clearTimeout(saveT); saveT=setTimeout(()=>{ try{ localStorage.setItem(KEY,JSON.stringify(S.items)); }catch{ toast("Speichern im Browser nicht möglich. Bitte die Liste exportieren."); } },200); }
@@ -175,7 +182,10 @@ function countCode(code){
   const it={id:code,ean:code,name:"",einheit:"Packung",ort:"Trocken",menge:1,allergene:[],lookup:"pending"}; save(it); hitId=it.id; render(); say("Neu: "+code+" · Name wird gesucht …",1800);
   lookup(it);
 }
-function onCode(code){ const now=Date.now(); if(code===S.last.code&&now-S.last.t<1000){ S.last.t=now; return; } S.last={code,t:now}; feedback(); countCode(code); }
+function onCode(code){ const now=Date.now(); if(code===S.last.code&&now-S.last.t<EMP[S.emp].gap){ S.last.t=now; return; } S.last={code,t:now}; feedback(); countCode(code); }
+function step(c){ const cfg=EMP[S.emp], k=S.cand;
+  if(c){ if(c===k.code) k.n++; else { k.code=c; k.n=1; } k.miss=0; if(k.n>=cfg.need) onCode(c); }
+  else if(++k.miss>2){ k.code=""; k.n=0; } }
 
 /* ---------- Open Food Facts ---------- */
 const lookupBusy=new Set();
@@ -213,10 +223,14 @@ function zxingFrame(v){ const Z=window.ZXing, w=Math.min(960,v.videoWidth), h=Ma
   const rd=new Z.MultiFormatReader(); rd.setHints(hints);
   try{ return rd.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.RGBLuminanceSource(lum,w,h)))).getText(); }catch{ return null; } }
 async function detect(){ const v=$("#video"); if(v.readyState<2||!v.videoWidth) return null;
-  if(S.bd){ const r=await S.bd.detect(v); return r.map(x=>x.rawValue).find(eanValid)||null; }
+  if(S.bd){ const cfg=EMP[S.emp], r=await S.bd.detect(v);
+    for(const x of r){ if(!eanValid(x.rawValue)) continue;
+      if(cfg.center&&x.boundingBox){ const b=x.boundingBox, cx=(b.x+b.width/2)/v.videoWidth, cy=(b.y+b.height/2)/v.videoHeight; if(cx<0.2||cx>0.8||cy<0.25||cy>0.75) continue; }
+      return x.rawValue; }
+    return null; }
   if(window.ZXing){ const t=zxingFrame(v); return t&&eanValid(t)?t:null; }
   return null; }
-async function loop(){ if(!S.scanning) return; const t0=performance.now(); try{ const c=await detect(); if(c) onCode(c); }catch{} S.timer=setTimeout(loop,Math.max(50,130-(performance.now()-t0))); }
+async function loop(){ if(!S.scanning) return; const t0=performance.now(); try{ step(await detect()); }catch{} S.timer=setTimeout(loop,Math.max(50,130-(performance.now()-t0))); }
 async function startScan(){
   if(S.scanning) return;
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ say("Dieser Browser erlaubt keine Kamera auf dieser Seite."); return; }
@@ -230,7 +244,7 @@ async function startScan(){
   try{ const caps=tr.getCapabilities&&tr.getCapabilities(); $("#btnTorch").hidden=!(caps&&caps.torch); }catch{}
   if("BarcodeDetector" in window){ try{ S.bd=new BarcodeDetector({formats:["ean_13","ean_8","upc_a","upc_e"]}); }catch{ S.bd=null; } }
   if(!S.bd&&!(await loadZXing())){ say("Der Scanner konnte nicht geladen werden. Prüfe die Internetverbindung."); stopScan(); return; }
-  S.scanning=true; S.last={code:"",t:0}; $("#view").classList.remove("off"); $("#btnScan").textContent="Kamera stoppen"; say("Halte die Kamera auf einen Strichcode"); loop();
+  S.scanning=true; S.last={code:"",t:0}; S.cand={code:"",n:0,miss:0}; $("#view").classList.remove("off"); $("#btnScan").textContent="Kamera stoppen"; say("Halte die Kamera auf einen Strichcode"); loop();
 }
 function stopScan(){
   S.scanning=false; clearTimeout(S.timer);
@@ -268,6 +282,7 @@ const fileName=()=>`Inventur_${new Date().toISOString().slice(0,10)}.csv`;
 function openMore(){ const n=list().length, un=list().filter(i=>!i.name&&i.ean&&i.lookup==="pending").length;
   $("#sheetRoot").innerHTML=`<div class="overlay" data-act="sheet-bg"><div class="sheet" role="dialog" aria-modal="true" aria-label="Mehr">
     <h2>Inventur</h2><p class="note">${n} Artikel erfasst. Die Liste liegt nur in diesem Browser auf diesem Handy.</p>
+    <div class="field"><label>Scan-Empfindlichkeit</label><div class="seg" id="empSeg">${Object.entries(EMP).map(([k,c])=>`<button type="button" data-act="emp" data-v="${k}" aria-pressed="${S.emp===k}">${c.label}</button>`).join("")}</div><p class="note" id="empNote" style="margin-top:6px">${EMP[S.emp].note}</p></div>
     ${un?`<button type="button" class="btn" data-act="retry">${un} fehlende Namen nachladen</button>`:""}
     <button type="button" class="btn primary" data-act="share"${n?"":" disabled"}>Liste senden (WhatsApp, Mail, Drive …)</button>
     <button type="button" class="btn" data-act="csv"${n?"":" disabled"}>Liste als Datei speichern (.csv)</button>
@@ -290,6 +305,8 @@ document.addEventListener("click",e=>{
   if(a==="inc"||a==="dec"){ const it=S.items[id]; if(!it) return; it.menge=Math.max(0,Math.round(((it.menge||0)+stepOf(it)*(a==="inc"?1:-1))*100)/100); save(it); renderList(); return; }
   if(a==="edit"){ openSheet(id); return; }
   if(a==="ort"){ S.sheetOrt=el.dataset.v; document.querySelectorAll("#ortSeg button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.v===S.sheetOrt))); return; }
+  if(a==="emp"){ S.emp=el.dataset.v; try{ localStorage.setItem("kita-inventur-emp",S.emp); }catch{} S.cand={code:"",n:0,miss:0};
+    document.querySelectorAll("#empSeg button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.v===S.emp))); $("#empNote").textContent=EMP[S.emp].note; return; }
   if(a==="again"){ const it=S.items[S.sheet]; if(it){ it.lookup="pending"; lookup(it); closeSheet(); toast("Name wird gesucht …"); } return; }
   if(a==="done"){ applySheet(); closeSheet(); render(); return; }
   if(a==="del"){ if(!el.dataset.confirm){ el.dataset.confirm="1"; el.textContent="Wirklich löschen?"; return; } delete S.items[S.sheet]; persist(); closeSheet(); render(); toast("Artikel gelöscht."); return; }
