@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2748c9">
+<title>Kita-Inventur</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+/* Layout: oben ein fester Kamerasucher, darunter die Artikelliste. Der Sucher bleibt beim Scrollen stehen. */
+:root{
+  --bg:#eef1f5; --surface:#ffffff; --surface-2:#e5eaf1; --ink:#131c26; --mute:#5a6776; --line:#d5dce5;
+  --accent:#2748c9; --accent-ink:#ffffff; --accent-soft:#e1e7fb;
+  --ok:#1c7a4d; --warn:#8f5b00; --warn-soft:#fbeccc; --bad:#b3362b;
+  --ort-k:#2a7fd0; --ort-t:#1a96a8; --ort-tr:#b27d10; --ort-o:#44913d;
+  --f:system-ui,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --shadow:0 1px 2px rgba(19,28,38,.07),0 6px 18px rgba(19,28,38,.08);
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#0f151c; --surface:#172029; --surface-2:#202b36; --ink:#e6edf5; --mute:#93a1b1; --line:#28343f;
+  --accent:#8aa0ff; --accent-ink:#0b1230; --accent-soft:#1c2748;
+  --ok:#5fd49a; --warn:#f0bf5a; --warn-soft:#3a2f14; --bad:#ff8a7c;
+  --ort-k:#6db0f0; --ort-t:#5cc9d9; --ort-tr:#e0b04d; --ort-o:#79c871;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 6px 18px rgba(0,0,0,.35); color-scheme:dark}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f);font-size:15px;line-height:1.4;
+  padding:0 max(14px,env(safe-area-inset-right)) calc(28px + env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.app{max-width:560px;margin:0 auto}
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 0 8px}
+.top h1{font-size:1.25rem;margin:0;letter-spacing:-.01em}
+.top .right{display:flex;align-items:center;gap:10px}
+.count{font-size:1.35rem;font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
+.count small{display:block;font-size:.66rem;font-weight:500;color:var(--mute);text-transform:uppercase;letter-spacing:.05em;margin-top:2px}
+.iconbtn{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--surface);cursor:pointer;display:grid;place-items:center}
+.iconbtn svg{width:22px;height:22px}
+
+.scanner{position:sticky;top:0;z-index:15;background:var(--bg);padding-bottom:10px}
+.view{position:relative;height:min(34vh,290px);min-height:170px;border-radius:14px;overflow:hidden;background:#05080c}
+.view video{width:100%;height:100%;object-fit:cover;display:block}
+.frame{position:absolute;left:12%;right:12%;top:22%;bottom:22%;border:2px solid rgba(255,255,255,.85);border-radius:12px;pointer-events:none;box-shadow:0 0 0 999px rgba(0,0,0,.28)}
+.frame::after{content:"";position:absolute;left:6%;right:6%;top:50%;height:2px;background:#ff4d3d;box-shadow:0 0 10px #ff4d3d}
+.view.off .frame{display:none}
+.flash{position:absolute;inset:0;background:#3ddc84;opacity:0;pointer-events:none;transition:opacity .35s}
+.flash.on{opacity:.45;transition:none}
+.msg{position:absolute;left:10px;right:10px;bottom:10px;padding:8px 12px;border-radius:10px;background:rgba(10,14,20,.78);color:#fff;font-size:.9rem;font-weight:600;text-align:center}
+.scanbar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:8px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:50px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--surface-2);font-weight:600;cursor:pointer}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-size:1.05rem}
+.btn.small{min-height:44px;font-size:.9rem}
+.btn.danger{color:var(--bad)}
+.btn[disabled]{opacity:.5}
+
+.codebar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-bottom:8px}
+.field input,.field select,.codebar input,.tools input{width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--surface)}
+.tools{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.chip{flex:none;border:1px solid var(--line);background:var(--surface);border-radius:20px;padding:6px 12px;font-size:.85rem;font-weight:500;cursor:pointer;white-space:nowrap}
+.chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.chip.warn{border-color:var(--warn);color:var(--warn)}
+.chip.warn[aria-pressed="true"]{background:var(--warn);color:var(--surface)}
+#list{display:flex;flex-direction:column;gap:8px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.row.new{border-color:var(--warn);background:linear-gradient(0deg,var(--warn-soft),var(--warn-soft)),var(--surface)}
+.row.hit{animation:hit 1.2s ease-out}
+@keyframes hit{0%{box-shadow:0 0 0 3px var(--ok)}100%{box-shadow:0 0 0 0 transparent}}
+@media (prefers-reduced-motion:reduce){.row.hit{animation:none}}
+.info{min-width:0;border:0;background:none;text-align:left;padding:2px 0;cursor:pointer}
+.info b{display:block;font-weight:600;overflow-wrap:anywhere}
+.info span{display:flex;align-items:center;gap:6px;color:var(--mute);font-size:.78rem;margin-top:1px;flex-wrap:wrap}
+.dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--mute)}
+.dot.k{background:var(--ort-k)}.dot.t{background:var(--ort-t)}.dot.tr{background:var(--ort-tr)}.dot.o{background:var(--ort-o)}
+.step{display:flex;align-items:center;gap:2px}
+.step button{width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--surface-2);font-size:1.3rem;font-weight:600;cursor:pointer;line-height:1}
+.step .n{min-width:42px;text-align:center;font-weight:700;font-size:1.15rem;font-variant-numeric:tabular-nums}
+.step .n small{display:block;font-weight:500;font-size:.62rem;color:var(--mute);line-height:1}
+.empty{background:var(--surface);border:1px dashed var(--line);border-radius:12px;padding:20px 18px;color:var(--mute)}
+.empty h2{color:var(--ink);font-size:1.05rem;margin:0 0 6px}
+.empty ol{margin:8px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.note{color:var(--mute);font-size:.82rem;margin:0}
+.overlay{position:fixed;inset:0;z-index:40;background:rgba(8,14,22,.5);display:flex;align-items:flex-end;justify-content:center;overflow-y:auto}
+.sheet{background:var(--surface);width:min(560px,100%);border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px;max-height:94%;overflow-y:auto}
+.sheet h2{font-size:1.2rem;margin:0}
+.field label{display:block;font-size:.72rem;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--mute);margin-bottom:4px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{border:1px solid var(--line);background:var(--bg);border-radius:20px;padding:8px 13px;font-weight:500;cursor:pointer;display:inline-flex;gap:7px;align-items:center}
+.seg button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);font-weight:600}
+.status{font-size:.85rem;color:var(--mute);min-height:1.2em}
+.foot{display:flex;gap:8px}.foot .btn{flex:1}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom));z-index:50;background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 14px;display:flex;gap:12px;align-items:center;max-width:calc(100% - 28px);font-size:.9rem;box-shadow:var(--shadow)}
+.toast button{border:0;background:none;color:var(--accent);font-weight:700;padding:4px 2px;cursor:pointer}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <h1>Kita-Inventur</h1>
+    <div class="right"><div class="count" id="stats">0<small>Artikel</small></div>
+      <button class="iconbtn" id="btnMore" type="button" aria-label="Mehr"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button></div>
+  </header>
+
+  <section class="scanner" aria-label="Scanner">
+    <div class="view off" id="view"><video id="video" playsinline muted></video><div class="frame"></div><div class="flash" id="flash"></div><div class="msg" id="msg">Kamera ist aus</div></div>
+    <div class="scanbar"><button class="btn primary" id="btnScan" type="button">Kamera starten</button><button class="btn" id="btnTorch" type="button" hidden>Licht</button></div>
+  </section>
+
+  <form class="codebar" id="codeForm" autocomplete="off"><input type="text" id="code" inputmode="numeric" placeholder="Nummer eintippen, falls der Code nicht klappt" aria-label="Barcode-Nummer" enterkeyhint="done"><button class="btn small" type="submit">Zählen</button></form>
+
+  <div class="tools"><input type="search" id="q" placeholder="Artikel suchen …" aria-label="Suchen" autocomplete="off"><div class="chips" id="chips"></div></div>
+  <main id="list"></main>
+</div>
+<div id="sheetRoot"></div>
+<div id="toastRoot"></div>
+
+<script>
+"use strict";
+const ORTE=[["Kühlung","k"],["Tiefkühl","t"],["Trocken","tr"],["Obst & Gemüse","o"]];
+const ORT_KEY=Object.fromEntries(ORTE);
+const EINHEITEN=["Stück","Packung","kg","l","Dose","Glas","Beutel","Flasche"];
+const ALLERG={"en:milk":"Milch","en:gluten":"Gluten","en:eggs":"Eier","en:soybeans":"Soja","en:peanuts":"Erdnüsse","en:nuts":"Schalenfrüchte","en:fish":"Fisch","en:crustaceans":"Krebstiere","en:celery":"Sellerie","en:mustard":"Senf","en:sesame-seeds":"Sesam","en:sulphur-dioxide-and-sulphites":"Sulfite","en:lupin":"Lupine","en:molluscs":"Weichtiere"};
+const KEY="kita-inventur-v1";
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const uid=()=>"n"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const fmtN=v=>(Math.round((+v||0)*100)/100).toLocaleString("de-DE");
+const num=s=>{const v=parseFloat(String(s??"").replace(/\s/g,"").replace(",","."));return isFinite(v)?v:0;};
+const stepOf=it=>/^(kg|l)$/i.test(it.einheit||"")?0.5:1;
+const S={items:load(),q:"",only:"",sheet:null,sheetOrt:"Trocken",scanning:false,stream:null,bd:null,timer:null,last:{code:"",t:0},msgT:null};
+function load(){ try{ const v=JSON.parse(localStorage.getItem(KEY)||"{}"); return v&&typeof v==="object"?v:{}; }catch{ return {}; } }
+let saveT=null;
+function persist(){ clearTimeout(saveT); saveT=setTimeout(()=>{ try{ localStorage.setItem(KEY,JSON.stringify(S.items)); }catch{ toast("Speichern im Browser nicht möglich. Bitte die Liste exportieren."); } },200); }
+function save(it){ it.zeit=new Date().toISOString(); S.items[it.id]=it; persist(); }
+const list=()=>Object.values(S.items);
+const findByEan=c=>list().find(i=>i.ean===c)||null;
+
+/* ---------- Anzeige ---------- */
+function render(){ renderStats(); renderChips(); renderList(); }
+function renderStats(){ $("#stats").innerHTML=`${list().length}<small>Artikel</small>`; }
+function renderChips(){
+  const all=list(), un=all.filter(i=>!i.name).length, n=Object.fromEntries(ORTE.map(([o])=>[o,all.filter(i=>i.ort===o).length]));
+  if(S.only==="_un"?!un:(S.only&&!n[S.only])) S.only="";
+  const chip=(k,l,c)=>`<button type="button" class="chip ${c||""}" data-act="only" data-v="${esc(k)}" aria-pressed="${S.only===k}">${esc(l)}</button>`;
+  $("#chips").innerHTML=chip("","Alle")+(un?chip("_un",`Unbenannt ${un}`,"warn"):"")+ORTE.filter(([o])=>n[o]).map(([o])=>chip(o,`${o} ${n[o]}`)).join("");
+}
+function matches(it){ if(S.only==="_un"&&it.name) return false; if(S.only&&S.only!=="_un"&&it.ort!==S.only) return false; const q=S.q.trim().toLowerCase(); return !q||(it.name||"").toLowerCase().includes(q)||(it.ean||"").includes(q); }
+let hitId=null;
+function renderList(){
+  const all=list(), shown=all.filter(matches).sort((a,b)=>(!a.name-!b.name)||String(b.zeit).localeCompare(String(a.zeit))), el=$("#list");
+  if(!all.length){ el.innerHTML=`<section class="empty"><h2>Noch nichts gezählt</h2><ol><li>Tippe auf <b>Kamera starten</b> und erlaube die Kamera.</li><li>Halte die Kamera auf einen Strichcode. Er wird sofort erkannt und zählt eine Packung dazu.</li><li>Der Name kommt automatisch aus der Open-Food-Facts-Datenbank.</li></ol></section>`; return; }
+  if(!shown.length){ el.innerHTML=`<section class="empty">Kein Artikel passt zu dieser Auswahl.</section>`; return; }
+  el.innerHTML=shown.map(it=>`<div class="row${it.name?"":" new"}${it.id===hitId?" hit":""}" data-id="${esc(it.id)}">
+    <button type="button" class="info" data-act="edit"><b>${it.name?esc(it.name):(it.lookup==="pending"?"Name wird gesucht …":"Unbenannt")}</b><span><i class="dot ${ORT_KEY[it.ort]||""}"></i>${esc(it.ort||"")}${it.ean?` · ${esc(it.ean)}`:" · ohne Strichcode"}</span></button>
+    <div class="step"><button type="button" data-act="dec" aria-label="Eins weniger">−</button><div class="n">${fmtN(it.menge)}<small>${esc(it.einheit||"")}</small></div><button type="button" data-act="inc" aria-label="Eins mehr">+</button></div></div>`).join("");
+  hitId=null;
+}
+let toastT=null;
+function toast(text,undo){ const r=$("#toastRoot"); r.innerHTML=`<div class="toast" role="status"><span>${esc(text)}</span>${undo?`<button type="button" id="undoBtn">Rückgängig</button>`:""}</div>`;
+  if(undo) $("#undoBtn").onclick=()=>{ undo(); r.innerHTML=""; render(); }; clearTimeout(toastT); toastT=setTimeout(()=>{ r.innerHTML=""; },undo?5000:3500); }
+function say(t,ms){ const m=$("#msg"); m.textContent=t; clearTimeout(S.msgT); if(ms) S.msgT=setTimeout(()=>{ m.textContent=S.scanning?"Halte die Kamera auf einen Strichcode":"Kamera ist aus"; },ms); }
+
+/* ---------- Strichcode ---------- */
+function eanValid(c){ if(!/^\d{8}$|^\d{12,14}$/.test(c)) return false; const d=c.split("").map(Number), chk=d.pop(); let s=0; d.reverse().forEach((x,i)=>{ s+=x*(i%2===0?3:1); }); return (10-s%10)%10===chk; }
+let beepCtx=null;
+function beep(){ try{ beepCtx=beepCtx||new (window.AudioContext||window.webkitAudioContext)(); const o=beepCtx.createOscillator(), g=beepCtx.createGain(); o.frequency.value=1040; g.gain.value=0.08; o.connect(g); g.connect(beepCtx.destination); o.start(); o.stop(beepCtx.currentTime+0.09); }catch{} }
+function feedback(){ try{ navigator.vibrate&&navigator.vibrate(30); }catch{} beep(); const f=$("#flash"); f.classList.add("on"); requestAnimationFrame(()=>requestAnimationFrame(()=>f.classList.remove("on"))); }
+function countCode(code){
+  const known=findByEan(code);
+  if(known){ known.menge=Math.round(((known.menge||0)+1)*100)/100; save(known); hitId=known.id; render(); say(`${known.name||"Artikel"} · ${fmtN(known.menge)}`,1800);
+    toast(`${known.name||"Artikel"}: jetzt ${fmtN(known.menge)} ${known.einheit||""}`,()=>{ known.menge=Math.max(0,Math.round((known.menge-1)*100)/100); save(known); }); return; }
+  const it={id:code,ean:code,name:"",einheit:"Packung",ort:"Trocken",menge:1,allergene:[],lookup:"pending"}; save(it); hitId=it.id; render(); say("Neu: "+code+" · Name wird gesucht …",1800);
+  lookup(it);
+}
+function onCode(code){ const now=Date.now(); if(code===S.last.code&&now-S.last.t<1000){ S.last.t=now; return; } S.last={code,t:now}; feedback(); countCode(code); }
+
+/* ---------- Open Food Facts ---------- */
+const lookupBusy=new Set();
+function guessOrt(tags){ const t=(tags||[]).join(" ");
+  if(/frozen/.test(t)) return "Tiefkühl";
+  if(/en:fresh-(fruits|vegetables)|en:fresh-salads|en:herbs/.test(t)) return "Obst & Gemüse";
+  if(/en:(dairies|milks|yogurts|cheeses|butters|creams|fresh-meats|meats|sausages|charcuteries|fishes|seafood|eggs|chilled|fresh-)/.test(t)) return "Kühlung";
+  return "Trocken"; }
+async function lookup(it){
+  if(!it.ean||lookupBusy.has(it.id)) return; lookupBusy.add(it.id);
+  const ac=new AbortController(), to=setTimeout(()=>ac.abort(),9000);
+  try{
+    const r=await fetch(`https://world.openfoodfacts.org/api/v2/product/${it.ean}.json?fields=product_name,product_name_de,brands,quantity,allergens_tags,categories_tags`,{signal:ac.signal});
+    const j=await r.json(), cur=S.items[it.id]; if(!cur) return;
+    if(j&&j.status===1&&j.product){ const p=j.product; let name=(p.product_name_de||p.product_name||"").trim(); const b=(p.brands||"").split(",")[0].trim();
+      if(b&&!name.toLowerCase().includes(b.toLowerCase())) name=(b+" "+name).trim();
+      const qy=(p.quantity||"").replace(/\s+e$/i,"").trim(); if(name&&qy&&!name.toLowerCase().includes(qy.toLowerCase())) name+=" "+qy;
+      if(name&&!cur.name){ cur.name=name.slice(0,90); cur.ort=guessOrt(p.categories_tags); cur.allergene=[...new Set((p.allergens_tags||[]).map(t=>ALLERG[t]).filter(Boolean))]; }
+      cur.lookup=cur.name?"done":"none"; }
+    else cur.lookup="none";
+    save(cur);
+  }catch{ /* offline oder Zeitüberschreitung: bleibt "pending", wird später nachgeladen */ }
+  finally{ clearTimeout(to); lookupBusy.delete(it.id); render(); }
+}
+function retryLookups(){ list().filter(i=>!i.name&&i.ean&&i.lookup==="pending").forEach(lookup); }
+window.addEventListener("online",retryLookups);
+
+/* ---------- Kamera ---------- */
+let zxP=null;
+function loadZXing(){ if(window.ZXing) return Promise.resolve(true); if(zxP) return zxP; zxP=new Promise(res=>{ const s=document.createElement("script"); s.src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"; s.async=true; s.onload=()=>res(!!window.ZXing); s.onerror=()=>{ zxP=null; res(false); }; document.head.appendChild(s); }); return zxP; }
+const zc=document.createElement("canvas");
+function zxingFrame(v){ const Z=window.ZXing, w=Math.min(960,v.videoWidth), h=Math.round(v.videoHeight*w/v.videoWidth); zc.width=w; zc.height=h; const x=zc.getContext("2d",{willReadFrequently:true}); x.drawImage(v,0,0,w,h);
+  const d=x.getImageData(0,0,w,h).data, lum=new Uint8ClampedArray(w*h); for(let i=0,j=0;i<d.length;i+=4,j++) lum[j]=(d[i]*299+d[i+1]*587+d[i+2]*114)/1000;
+  const hints=new Map(); hints.set(Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.EAN_13,Z.BarcodeFormat.EAN_8,Z.BarcodeFormat.UPC_A,Z.BarcodeFormat.UPC_E]); hints.set(Z.DecodeHintType.TRY_HARDER,true);
+  const rd=new Z.MultiFormatReader(); rd.setHints(hints);
+  try{ return rd.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.RGBLuminanceSource(lum,w,h)))).getText(); }catch{ return null; } }
+async function detect(){ const v=$("#video"); if(v.readyState<2||!v.videoWidth) return null;
+  if(S.bd){ const r=await S.bd.detect(v); return r.map(x=>x.rawValue).find(eanValid)||null; }
+  if(window.ZXing){ const t=zxingFrame(v); return t&&eanValid(t)?t:null; }
+  return null; }
+async function loop(){ if(!S.scanning) return; const t0=performance.now(); try{ const c=await detect(); if(c) onCode(c); }catch{} S.timer=setTimeout(loop,Math.max(50,130-(performance.now()-t0))); }
+async function startScan(){
+  if(S.scanning) return;
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ say("Dieser Browser erlaubt keine Kamera auf dieser Seite."); return; }
+  say("Kamera wird gestartet …");
+  try{
+    S.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:1280},height:{ideal:720}},audio:false});
+  }catch(e){ say(e&&e.name==="NotAllowedError"?"Kamera nicht erlaubt. Erlaube sie in den Chrome-Einstellungen für diese Seite.":"Kamera konnte nicht gestartet werden."); return; }
+  const v=$("#video"); v.srcObject=S.stream; try{ await v.play(); }catch{}
+  const tr=S.stream.getVideoTracks()[0];
+  try{ await tr.applyConstraints({advanced:[{focusMode:"continuous"}]}); }catch{}
+  try{ const caps=tr.getCapabilities&&tr.getCapabilities(); $("#btnTorch").hidden=!(caps&&caps.torch); }catch{}
+  if("BarcodeDetector" in window){ try{ S.bd=new BarcodeDetector({formats:["ean_13","ean_8","upc_a","upc_e"]}); }catch{ S.bd=null; } }
+  if(!S.bd&&!(await loadZXing())){ say("Der Scanner konnte nicht geladen werden. Prüfe die Internetverbindung."); stopScan(); return; }
+  S.scanning=true; S.last={code:"",t:0}; $("#view").classList.remove("off"); $("#btnScan").textContent="Kamera stoppen"; say("Halte die Kamera auf einen Strichcode"); loop();
+}
+function stopScan(){
+  S.scanning=false; clearTimeout(S.timer);
+  if(S.stream){ S.stream.getTracks().forEach(t=>t.stop()); S.stream=null; }
+  const v=$("#video"); v.srcObject=null; $("#view").classList.add("off"); $("#btnScan").textContent="Kamera starten"; $("#btnTorch").hidden=true; $("#btnTorch").dataset.on=""; say("Kamera ist aus");
+}
+document.addEventListener("visibilitychange",()=>{ if(document.hidden&&S.scanning) stopScan(); });
+async function torch(){ const tr=S.stream&&S.stream.getVideoTracks()[0]; if(!tr) return; const on=$("#btnTorch").dataset.on!=="1"; try{ await tr.applyConstraints({advanced:[{torch:on}]}); $("#btnTorch").dataset.on=on?"1":""; $("#btnTorch").textContent=on?"Licht aus":"Licht"; }catch{ toast("Das Licht lässt sich nicht schalten."); } }
+
+/* ---------- Bearbeiten ---------- */
+function closeSheet(){ $("#sheetRoot").innerHTML=""; S.sheet=null; }
+function openSheet(id){
+  const it=S.items[id]; if(!it) return; S.sheet=id; S.sheetOrt=it.ort||"Trocken";
+  $("#sheetRoot").innerHTML=`<div class="overlay" data-act="sheet-bg"><div class="sheet" role="dialog" aria-modal="true" aria-label="Artikel bearbeiten">
+    <h2>${it.name?esc(it.name):"Artikel benennen"}</h2><p class="note">${it.ean?`Strichcode ${esc(it.ean)}`:"Ohne Strichcode"}</p>
+    ${!it.name&&it.ean&&navigator.onLine?`<button type="button" class="btn small" data-act="again">Name noch einmal suchen</button>`:""}
+    <div class="field"><label for="f-name">Name</label><input type="text" id="f-name" value="${esc(it.name||"")}" placeholder="z. B. Vollkornnudeln 500 g" autocomplete="off"></div>
+    <div class="two"><div class="field"><label for="f-menge">Menge</label><input type="text" id="f-menge" inputmode="decimal" value="${fmtN(it.menge||0)}"></div>
+      <div class="field"><label for="f-einh">Einheit</label><select id="f-einh">${EINHEITEN.map(e=>`<option${it.einheit===e?" selected":""}>${e}</option>`).join("")}</select></div></div>
+    <div class="field"><label>Lagerort</label><div class="seg" id="ortSeg">${ORTE.map(([o,k])=>`<button type="button" data-act="ort" data-v="${esc(o)}" aria-pressed="${S.sheetOrt===o}"><i class="dot ${k}"></i>${esc(o)}</button>`).join("")}</div></div>
+    <div class="two"><div class="field"><label for="f-ean">Strichcode</label><input type="text" id="f-ean" inputmode="numeric" value="${esc(it.ean||"")}"></div>
+      <div class="field"><label for="f-all">Allergene</label><input type="text" id="f-all" value="${esc((it.allergene||[]).join(", "))}" placeholder="z. B. Milch, Gluten" autocomplete="off"></div></div>
+    <p class="note">Allergene stammen aus Open Food Facts und müssen mit dem Etikett geprüft werden.</p>
+    <div class="foot"><button type="button" class="btn danger" data-act="del">Löschen</button><button type="button" class="btn primary" data-act="done">Fertig</button></div></div></div>`;
+}
+function applySheet(){ const it=S.items[S.sheet]; if(!it) return; const g=id=>{ const x=document.getElementById(id); return x?x.value:""; };
+  it.name=g("f-name").trim().slice(0,90); it.menge=Math.max(0,num(g("f-menge"))); it.einheit=g("f-einh")||it.einheit; it.ort=S.sheetOrt; it.ean=g("f-ean").replace(/\D/g,"");
+  it.allergene=g("f-all").split(/[,;]+/).map(s=>s.trim()).filter(Boolean); if(it.name) it.lookup="done"; save(it); }
+
+/* ---------- Mehr: Export ---------- */
+const csvCell=v=>{ const s=String(v??""); return /[;"\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s; };
+function csvText(){ const rows=[["Artikel","EAN","Menge","Einheit","Lagerort","Allergene","Erfasst"],...list().sort((a,b)=>(a.name||"~").localeCompare(b.name||"~","de")).map(i=>[i.name||"(unbenannt)",i.ean||"",fmtN(i.menge),i.einheit||"",i.ort||"",(i.allergene||[]).join(", "),i.zeit?new Date(i.zeit).toLocaleString("de-DE"):""])];
+  return "﻿"+rows.map(r=>r.map(csvCell).join(";")).join("\r\n"); }
+const fileName=()=>`Inventur_${new Date().toISOString().slice(0,10)}.csv`;
+function openMore(){ const n=list().length, un=list().filter(i=>!i.name&&i.ean&&i.lookup==="pending").length;
+  $("#sheetRoot").innerHTML=`<div class="overlay" data-act="sheet-bg"><div class="sheet" role="dialog" aria-modal="true" aria-label="Mehr">
+    <h2>Inventur</h2><p class="note">${n} Artikel erfasst. Die Liste liegt nur in diesem Browser auf diesem Handy.</p>
+    ${un?`<button type="button" class="btn" data-act="retry">${un} fehlende Namen nachladen</button>`:""}
+    <button type="button" class="btn primary" data-act="share"${n?"":" disabled"}>Liste senden (WhatsApp, Mail, Drive …)</button>
+    <button type="button" class="btn" data-act="csv"${n?"":" disabled"}>Liste als Datei speichern (.csv)</button>
+    <button type="button" class="btn" data-act="copy"${n?"":" disabled"}>Liste als Text kopieren</button>
+    <div class="status" id="sheetStatus" role="status"></div>
+    <button type="button" class="btn danger" data-act="reset"${n?"":" disabled"}>Neue Zählung: alle Mengen auf 0</button>
+    <button type="button" class="btn" data-act="sheet-close">Schließen</button></div></div>`; }
+async function shareCsv(){ const st=$("#sheetStatus"); const f=new File([csvText()],fileName(),{type:"text/csv"});
+  try{ if(navigator.canShare&&navigator.canShare({files:[f]})){ await navigator.share({files:[f],title:"Inventur Kita-Küche"}); st.textContent="Gesendet."; return; } }catch(e){ if(e&&e.name==="AbortError") return; }
+  saveCsv(); }
+function saveCsv(){ const st=$("#sheetStatus"); try{ const b=new Blob([csvText()],{type:"text/csv;charset=utf-8"}), a=document.createElement("a"); a.href=URL.createObjectURL(b); a.download=fileName(); document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); st.textContent="Datei gespeichert (Ordner „Downloads“)."; }catch{ st.textContent="Speichern nicht möglich. Nutze „Als Text kopieren“."; } }
+async function copyCsv(){ const st=$("#sheetStatus"), t=csvText().replace(/^﻿/,""); try{ await navigator.clipboard.writeText(t); st.textContent="Kopiert."; }catch{ st.innerHTML=`<textarea id="cpy" rows="6" style="width:100%" readonly>${esc(t)}</textarea>`; $("#cpy").select(); } }
+
+/* ---------- Ereignisse ---------- */
+document.addEventListener("click",e=>{
+  const el=e.target.closest("[data-act]"); if(!el) return; const a=el.dataset.act, row=el.closest(".row"), id=row&&row.dataset.id;
+  if(a==="sheet-bg"){ if(e.target===el){ if(S.sheet) applySheet(); closeSheet(); render(); } return; }
+  if(a==="sheet-close"){ closeSheet(); return; }
+  if(a==="only"){ S.only=el.dataset.v; render(); return; }
+  if(a==="inc"||a==="dec"){ const it=S.items[id]; if(!it) return; it.menge=Math.max(0,Math.round(((it.menge||0)+stepOf(it)*(a==="inc"?1:-1))*100)/100); save(it); renderList(); return; }
+  if(a==="edit"){ openSheet(id); return; }
+  if(a==="ort"){ S.sheetOrt=el.dataset.v; document.querySelectorAll("#ortSeg button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.v===S.sheetOrt))); return; }
+  if(a==="again"){ const it=S.items[S.sheet]; if(it){ it.lookup="pending"; lookup(it); closeSheet(); toast("Name wird gesucht …"); } return; }
+  if(a==="done"){ applySheet(); closeSheet(); render(); return; }
+  if(a==="del"){ if(!el.dataset.confirm){ el.dataset.confirm="1"; el.textContent="Wirklich löschen?"; return; } delete S.items[S.sheet]; persist(); closeSheet(); render(); toast("Artikel gelöscht."); return; }
+  if(a==="retry"){ closeSheet(); retryLookups(); toast("Namen werden nachgeladen …"); return; }
+  if(a==="share") return shareCsv();
+  if(a==="csv") return saveCsv();
+  if(a==="copy") return copyCsv();
+  if(a==="reset"){ if(!el.dataset.confirm){ el.dataset.confirm="1"; el.textContent="Wirklich alle Mengen auf 0?"; return; } list().forEach(i=>{ i.menge=0; save(i); }); closeSheet(); render(); toast("Neue Zählung gestartet."); return; }
+});
+$("#btnScan").onclick=()=>S.scanning?stopScan():startScan();
+$("#btnTorch").onclick=torch;
+$("#btnMore").onclick=openMore;
+$("#q").addEventListener("input",e=>{ S.q=e.target.value; renderList(); });
+$("#codeForm").addEventListener("submit",e=>{ e.preventDefault(); const f=$("#code"), v=f.value.replace(/\D/g,""); if(!v) return; if(!eanValid(v)){ toast("Diese Nummer ist ungültig. Bitte prüfen (8 oder 13 Ziffern)."); return; } f.value=""; countCode(v); });
+document.addEventListener("keydown",e=>{ if(e.key==="Enter"&&e.target&&e.target.id==="f-name"){ e.preventDefault(); applySheet(); closeSheet(); render(); } if(e.key==="Escape"&&S.sheet){ applySheet(); closeSheet(); render(); } });
+if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
+render(); retryLookups();
+</script>
+</body>
+</html>

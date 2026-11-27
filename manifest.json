@@ -1,0 +1,14 @@
+{
+  "name": "Kita-Inventur",
+  "short_name": "Inventur",
+  "description": "Lebensmittel scannen und zählen",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#eef1f5",
+  "theme_color": "#2748c9",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
